@@ -12,7 +12,7 @@ from flask import Flask, jsonify
 # Load environment variables from .env (SSH key path, bastion host, DB creds).
 load_dotenv()
 
-from extensions import db, migrate
+from config.extensions import db, migrate
 from routes.config import config_bp
 from routes.webservice import webservice_bp
 from routes.deploy import deploy_bp
@@ -53,7 +53,7 @@ app.register_blueprint(tools_bp)
 @app.cli.command("init-db")
 def init_db_command():
     """Seed the database with default data (run after `flask db upgrade`)."""
-    import db as _db
+    from config import db as _db
     import routes.tools as _tools_mod
     try:
         _db.init_db()
@@ -96,7 +96,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     with app.app_context():
-        import db as _db
+        from config import db as _db
         import routes.tools as _tools_mod
         try:
             _db.init_db()

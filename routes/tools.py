@@ -3,7 +3,7 @@ import urllib.request
 
 from flask import Blueprint, request, jsonify
 
-import db
+import repository.tools as db
 
 tools_bp = Blueprint("tools", __name__)
 DB_OK = True  # overridden to False only if init_db() fails at server startup

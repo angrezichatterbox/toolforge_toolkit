@@ -10,7 +10,7 @@ All schema changes should be made here and applied via Flask-Migrate:
 """
 
 import datetime
-from extensions import db
+from config.extensions import db
 
 
 class Tool(db.Model):
