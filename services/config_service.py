@@ -4,7 +4,7 @@ from pathlib import Path
 
 CONFIG_FILE_NAME = ".toolforge_config.json"
 DEFAULT_BASTION_HOST = "login.toolforge.org"
-
+SSH_KEY_PATH = os.environ["TOOLFORGE_SSH_KEY"]
 
 def get_config_path():
     return Path.home() / CONFIG_FILE_NAME
@@ -63,9 +63,9 @@ def validate_config(config: dict, required: tuple = ("username", "tool_name")) -
     return [field for field in required if not config.get(field)]
 
 
-def verify_and_read_ssh_key(config: dict) -> str:
+def verify_and_read_ssh_key() -> str:
     """Reads the SSH private key from the local device to verify access and format."""
-    ssh_key_path = os.path.expanduser(config.get("ssh_key", ""))
+    ssh_key_path = os.path.expanduser(SSH_KEY_PATH)
     if not ssh_key_path:
         raise Exception("SSH key path is not configured. Set TOOLFORGE_SSH_KEY in .env.")
     if not os.path.exists(ssh_key_path):

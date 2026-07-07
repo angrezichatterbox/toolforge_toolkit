@@ -6,8 +6,9 @@ from .config_service import verify_and_read_ssh_key
 from .ssh_service import run_ssh_command_capture, upload_to_bastion
 from .download_service import download_source_files
 from github_pr_creator import create_github_action_pr
+from config_service import DEFAULT_BASTION_HOST
 
-def deploy_from_url(config, params, env_vars=None):
+def deploy_from_url(url, username, tool_name, entry_file, app_var_name, python_version, app_type, env_vars=None):
     """Downloads source code, SCPs to bastion, and initiates webservice restart."""
     logs = []
     
@@ -18,22 +19,22 @@ def deploy_from_url(config, params, env_vars=None):
     # 1. Read SSH keys from local device
     log("Reading private SSH key from local device...")
     try:
-        verify_and_read_ssh_key(config)
+        verify_and_read_ssh_key()
         log("Successfully read and verified local private SSH key.")
     except Exception as e:
         log(f"Local SSH key verification failed: {e}", "error")
         return {"success": False, "logs": logs}
         
     # 2. SSH to toolforge (connection check)
-    log(f"Connecting to Toolforge bastion ({config['bastion_host']}) via SSH...")
-    stdout, stderr, code = run_ssh_command_capture(config, "echo 'ready'")
+    log(f"Connecting to Toolforge bastion ({DEFAULT_BASTION_HOST}) via SSH...")
+    stdout, stderr, code = run_ssh_command_capture(username, tool_name, "echo 'ready'")
     if code != 0:
         log(f"SSH bastion connection failed (code {code}): {stderr or stdout}", "error")
         return {"success": False, "logs": logs}
     log("Bastion SSH connection verified successfully.")
     
     # 3. Take the URL from request body, copy/download files locally
-    url = params.get("url")
+    #url = params.get("url")
     if not url:
         log("Deployment failed: No 'url' provided in request body.", "error")
         return {"success": False, "logs": logs}
@@ -50,10 +51,10 @@ def deploy_from_url(config, params, env_vars=None):
         return {"success": False, "logs": logs}
         
     # 4. Process files and compile deployment scripts
-    entry_file = params.get("entry_file", "app.py")
-    app_var_name = params.get("app_var_name", "app")
-    python_version = params.get("python_version", "python3.11")
-    tool_name = config["tool_name"]
+    # entry_file = params.get("entry_file", "app.py")
+    # app_var_name = params.get("app_var_name", "app")
+    # python_version = params.get("python_version", "python3.11")
+    # tool_name = config["tool_name"]
     
     log("Preparing deployment scripts...")
     local_entry_path = os.path.join(local_temp_dir, entry_file)
@@ -175,7 +176,7 @@ toolforge webservice {python_version} restart || toolforge webservice {python_ve
         
     # 5. SSH to Toolforge and copy files (SCP downloaded files to bastion)
     log(f"SSH and copy files: Copying deployment bundle to remote staging folder {remote_temp}...")
-    stdout, stderr, code = upload_to_bastion(config, local_temp_dir, remote_temp)
+    stdout, stderr, code = upload_to_bastion(username, local_temp_dir, remote_temp)
     if code != 0:
         log(f"Failed to copy files to bastion (code {code}): {stderr or stdout}", "error")
         shutil.rmtree(local_temp_dir)
@@ -185,18 +186,18 @@ toolforge webservice {python_version} restart || toolforge webservice {python_ve
     try:
         # 6. Adjust remote staging permissions
         log("Adjusting remote directory permissions...")
-        stdout, stderr, code = run_ssh_command_capture(config, f"chmod -R 777 {remote_temp}")
+        stdout, stderr, code = run_ssh_command_capture(username, tool_name, f"chmod -R 777 {remote_temp}")
         if code != 0:
             log(f"Failed to adjust remote permissions: {stderr}", "warning")
             
         # 7. Pre-clear old folders to resolve permissions
         log("Resolving permissions by clearing old build directories...")
         clear_cmd = f"rm -rf /data/project/{tool_name}/public_html /data/project/{tool_name}/www/python/src 2>/dev/null || true"
-        run_ssh_command_capture(config, clear_cmd)
+        run_ssh_command_capture(username, tool_name, clear_cmd)
         
         # 8. Continue deploy as in toolforge_manager.py
         log("Running deployment commands as tool user and restarting webservice...")
-        stdout, stderr, code = run_ssh_command_capture(config, f"bash {remote_temp}/deploy.sh", as_tool=True)
+        stdout, stderr, code = run_ssh_command_capture(username, tool_name, f"bash {remote_temp}/deploy.sh", as_tool=True)
         if code != 0:
             log(f"Deployment script failed (code {code}): {stderr or stdout}", "error")
             return {"success": False, "logs": logs}
@@ -209,11 +210,11 @@ toolforge webservice {python_version} restart || toolforge webservice {python_ve
         
         # 9. Clean up remote temp
         log("Cleaning up remote staging folder...")
-        run_ssh_command_capture(config, f"rm -rf {remote_temp}")
+        run_ssh_command_capture(username, tool_name, f"rm -rf {remote_temp}")
         log("Remote staging cleaned.")
         
         # 10. Optionally raise GitHub Pull Request with CD workflow
-        app_type = params.get("app_type")
+        
         if app_type:
             log(f"Triggering PR generation for continuous deployment workflow of type '{app_type}'...")
             try:
