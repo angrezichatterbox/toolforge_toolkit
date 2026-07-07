@@ -22,7 +22,10 @@ Unless explicitly requested otherwise, follow this structure.
 app/ 
 ├── routes/ # HTTP endpoints and request handling 
 ├── services/ # Business logic 
-├── models/ # Database models 
+├── models.py # Database models 
+|── repository/ # functions that perform db operations
+|── frontend/ # frontend files
+|── migrations/ # migration files
 ├── config/ # Configuration and initialization
 ```
 
@@ -118,6 +121,12 @@ Database initialization
 Do not scatter configuration throughout the project.
 
 Do not scatter configuration parsing throughout other files.
+
+---
+
+## Repository
+
+Database operations belong here. When data is needed, that database access, should be in a seperate function, which should belong in this directory.
 
 ---
 
