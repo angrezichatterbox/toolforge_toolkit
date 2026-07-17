@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""
-Toolforge Manager Backend App
-Main entry point for the Flask-based backend server.
-"""
+
 
 import os
 
+
+import jwt  # PyJWT — used only for exception type check in the home route
+
+from flask import Flask, jsonify, redirect, request, send_from_directory
+
+import configs.auth_config as auth_config
+from services.auth_service import verify_jwt
+
+from routes.auth import auth_bp
 from dotenv import load_dotenv
-from flask import Flask, jsonify
 
 # Load environment variables from .env (SSH key path, bastion host, DB creds).
 load_dotenv()
@@ -18,6 +23,8 @@ from routes.webservice import webservice_bp
 from routes.deploy import deploy_bp
 from routes.tools import tools_bp
 
+
+
 # ── Database configuration ─────────────────────────────────────────────
 _DB_USER = os.environ.get("DEPLOYR_DB_USER", "")
 _DB_PASS = os.environ.get("DEPLOYR_DB_PASS", "")
@@ -25,8 +32,12 @@ _DB_HOST = os.environ.get("DEPLOYR_DB_HOST", "127.0.0.1")
 _DB_PORT = os.environ.get("DEPLOYR_DB_PORT", "3306")
 _DB_NAME = os.environ.get("DEPLOYR_DB_NAME", "deployr")
 
+# Serve the Deployr frontend from the same origin as the API (no CORS, single
+# entry point). Static files (styles.css, app.js, data.js) resolve from "/".
+
 FRONTEND = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend")
 app = Flask(__name__, static_folder=FRONTEND, static_url_path="")
+app.secret_key = auth_config.FLASK_SECRET_KEY
 
 # Flask-SQLAlchemy — MySQL via PyMySQL driver
 app.config["SQLALCHEMY_DATABASE_URI"] = (
@@ -43,6 +54,7 @@ migrate.init_app(app, db)
 import models  # noqa: F401  (side-effect import — registers metadata)
 
 # Register Blueprints
+app.register_blueprint(auth_bp)
 app.register_blueprint(config_bp)
 app.register_blueprint(webservice_bp)
 app.register_blueprint(deploy_bp)
@@ -65,8 +77,23 @@ def init_db_command():
 
 @app.route("/")
 def index():
-    """Serves the Deployr dashboard."""
-    return app.send_static_file("index.html")
+    """Home page — dashboard for authenticated users.
+
+    Unauthenticated visitors are redirected to /login.
+    """
+    token = request.cookies.get("auth_token")
+    if token:
+        try:
+            verify_jwt(token)
+            return send_from_directory(FRONTEND, "index.html")
+        except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
+            # Invalid or expired token — clear stale cookie and redirect
+            response = redirect("/login")
+            response.delete_cookie("auth_token")
+            return response
+
+    return redirect("/login")
+
 
 @app.route("/api")
 def api_info():
@@ -85,6 +112,11 @@ def api_info():
             {"path": "/api/webservice/control", "methods": ["POST"]}
         ]
     })
+
+
+# ---------------------------------------------------------------------------
+# Entry Point
+# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
     import argparse
