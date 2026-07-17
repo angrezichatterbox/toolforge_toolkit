@@ -4,7 +4,7 @@ from pathlib import Path
 
 CONFIG_FILE_NAME = ".toolforge_config.json"
 DEFAULT_BASTION_HOST = "login.toolforge.org"
-SSH_KEY_PATH = os.environ["TOOLFORGE_SSH_KEY"]
+SSH_KEY_PATH = os.environ["SSH_KEY"]
 
 def get_config_path():
     return Path.home() / CONFIG_FILE_NAME

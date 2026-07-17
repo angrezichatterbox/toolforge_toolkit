@@ -1,6 +1,6 @@
 import os
 import subprocess
-from config_service import DEFAULT_BASTION_HOST, SSH_KEY_PATH
+from .config_service import DEFAULT_BASTION_HOST, SSH_KEY_PATH
 
 def get_ssh_cmd_base(username, tty=False):
     """Constructs the base SSH command list with non-interactive options."""

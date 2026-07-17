@@ -6,7 +6,7 @@ from .config_service import verify_and_read_ssh_key
 from .ssh_service import run_ssh_command_capture, upload_to_bastion
 from .download_service import download_source_files
 from github_pr_creator import create_github_action_pr
-from config_service import DEFAULT_BASTION_HOST
+from .config_service import DEFAULT_BASTION_HOST
 
 def deploy_from_url(url, username, tool_name, entry_file, app_var_name, python_version, app_type, env_vars=None):
     """Downloads source code, SCPs to bastion, and initiates webservice restart."""
