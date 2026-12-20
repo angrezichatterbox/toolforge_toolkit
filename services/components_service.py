@@ -24,12 +24,19 @@ CONFIG_VERSION = "v1beta1"
 DEFAULT_PORT = 8000
 VALID_COMPONENT_TYPES = {"continuous", "scheduled"}
 
+def normalize_runtime(runtime: str | None) -> str:
+    """Normalize HTML/static runtime aliases to the canonical static runtime."""
+    runtime_clean = (runtime or "python").strip().lower()
+    return "static" if runtime_clean in ("html", "static-html") else runtime_clean
+
 _STATIC_RUNTIME_CMDS = {
     "node": ("npm start", None),
     "static-spa": ("npx serve -s dist -l {port}", "serve"),
     "go": ("./app", None),
     "php": ("heroku-php-apache2", None),
     "static": ("npx serve -s . -l {port}", "serve"),
+    "html": ("npx serve -s . -l {port}", "serve"),
+    "static-html": ("npx serve -s . -l {port}", "serve"),
     "procfile": ("web", None),
 }
 
@@ -58,7 +65,7 @@ def _strip_module_name(entry_file: str) -> str:
 def resolve_start_command(params: dict) -> tuple[str, str | None]:
     """Return (start_command, required_server_package) from component parameters."""
     explicit = (params.get("start_command") or "").strip()
-    runtime = (params.get("runtime") or "python").strip().lower()
+    runtime = normalize_runtime(params.get("runtime"))
     if explicit:
         pkg = None
         if runtime == "python" and "gunicorn" in explicit.lower():
@@ -242,6 +249,7 @@ def check_http_server_in_repo(
     server_package: str | None = "gunicorn",
 ) -> dict:
     """Best-effort check whether the required HTTP server package exists in a GitHub repo."""
+    runtime = normalize_runtime(runtime)
     if not server_package:
         return {"checked": False, "has_server": True, "server_package": None, "reason": ""}
 
@@ -260,11 +268,31 @@ def check_http_server_in_repo(
     if runtime in ("static", "static-spa") and server_package == "serve":
         raw_pkg = _fetch_raw_github_file(owner, repo, branch, "package.json")
         if not raw_pkg:
-            return {"checked": True, "has_server": False, "server_package": "serve", "reason": "package.json not found."}
+            return {
+                "checked": True,
+                "has_server": False,
+                "server_package": "serve",
+                "reason": "package.json not found.",
+            }
         try:
             pkg = json.loads(raw_pkg)
             deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
             has_serve = "serve" in deps
+            procfile = _fetch_raw_github_file(owner, repo, branch, "Procfile")
+            if not has_serve:
+                return {
+                    "checked": True,
+                    "has_server": False,
+                    "server_package": "serve",
+                    "reason": "serve not found in package.json dependencies.",
+                }
+            if procfile is None:
+                return {
+                    "checked": True,
+                    "has_server": False,
+                    "server_package": "serve",
+                    "reason": "serve is present, but Procfile not found.",
+                }
             return {
                 "checked": True,
                 "has_server": has_serve,
@@ -272,7 +300,12 @@ def check_http_server_in_repo(
                 "reason": "Found serve in package.json." if has_serve else "serve not found in package.json dependencies.",
             }
         except json.JSONDecodeError:
-            return {"checked": False, "has_server": False, "server_package": "serve", "reason": "Invalid package.json."}
+            return {
+                "checked": True,
+                "has_server": False,
+                "server_package": "serve",
+                "reason": "package.json is invalid.",
+            }
 
     req_txt = _fetch_raw_github_file(owner, repo, branch, "requirements.txt")
     if req_txt is not None:
@@ -449,7 +482,7 @@ def deploy_component(config: dict, params: dict, env_vars: dict | None = None) -
         log(f"Invalid component configuration: {exc}", "error")
         return {"success": False, "logs": logs}
 
-    runtime = (params.get("runtime") or "python").strip().lower()
+    runtime = normalize_runtime(params.get("runtime"))
     _, server_pkg = resolve_start_command(params)
     needs_server_pr = False
     if server_pkg:

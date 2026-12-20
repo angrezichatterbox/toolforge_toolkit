@@ -4,7 +4,12 @@ import urllib.request
 from flask import Blueprint, request, jsonify
 
 import db
-from services.components_service import detect_stack_from_github
+from services.components_service import (
+    check_http_server_in_repo,
+    detect_stack_from_github,
+    normalize_runtime,
+    resolve_start_command,
+)
 
 tools_bp = Blueprint("tools", __name__)
 DB_OK = True  # overridden to False only if init_db() fails at server startup
@@ -62,15 +67,57 @@ def inspect_tool_endpoint():
         derived["entry_file"] = ""
         derived["app_var_name"] = ""
         derived["python_version"] = ""
+    derived["runtime"] = normalize_runtime(derived.get("runtime"))
+    _, server_package = resolve_start_command(derived)
+    server_check = check_http_server_in_repo(
+        derived.get("git_url") or derived.get("url") or "",
+        branch=derived.get("branch") or "main",
+        runtime=derived["runtime"],
+        server_package=server_package,
+    )
+    derived["needs_server_pr"] = bool(
+        server_check["checked"] and not server_check["has_server"]
+    )
+    derived["server_package"] = server_check["server_package"] or server_package
     if DB_OK:
-        derived["id"] = db.ensure_unique_id(derived.get("tool") or derived.get("id"))
+        derived["id"] = db.ensure_unique_id(derived.get("id"))
     else:
-        derived["id"] = db.slugify(derived.get("tool") or derived.get("id") or "tool")
+        derived["id"] = db.slugify(derived.get("id") or "tool")
     derived["tool"] = derived["id"]
     derived["url"] = f"https://{derived['tool']}.toolforge.org/"
     for k in ("_host", "_owner", "_repo"):
         derived.pop(k, None)
     return jsonify({"success": True, "tool": derived})
+
+
+@tools_bp.route("/api/tools/server-pr-status", methods=["POST"])
+def server_pr_status_endpoint():
+    """Check whether a tool needs an HTTP server setup PR."""
+    data = request.json or {}
+    git_url = (data.get("git_url") or data.get("url") or "").strip()
+    if not git_url:
+        return jsonify({"success": False, "message": "Missing 'git_url'."}), 400
+
+    runtime = normalize_runtime(data.get("runtime"))
+    _, server_package = resolve_start_command({
+        "runtime": runtime,
+        "start_command": data.get("start_command") or "",
+        "port": data.get("port") or 8000,
+        "entry_file": data.get("entry_file") or "app.py",
+        "app_var_name": data.get("app_var_name") or "app",
+    })
+    check = check_http_server_in_repo(
+        git_url,
+        branch=data.get("branch") or "main",
+        runtime=runtime,
+        server_package=server_package,
+    )
+    return jsonify({
+        "success": True,
+        "needs_server_pr": bool(check["checked"] and not check["has_server"]),
+        "server_package": check["server_package"] or server_package,
+        "reason": check["reason"],
+    })
 
 
 @tools_bp.route("/api/tools", methods=["POST"])
@@ -81,6 +128,9 @@ def create_tool_endpoint():
     data = request.json or {}
     if not data.get("git_url"):
         return jsonify({"success": False, "message": "Missing 'git_url'."}), 400
+    tool_account = (data.get("tool") or "").strip()
+    if not tool_account:
+        return jsonify({"success": False, "message": "Missing 'tool' Tool account."}), 400
     # Always derive a complete base from the URL, then overlay any client values,
     # so required fields (repo, url, …) are never missing.
     base = db.derive_from_url(data["git_url"])
@@ -91,8 +141,9 @@ def create_tool_endpoint():
         base["app_var_name"] = ""
         base["python_version"] = ""
     merged = {**base, **{k: v for k, v in data.items() if v not in (None, "")}}
+    merged["tool"] = db.slugify(tool_account)
     if not data.get("id"):
-        merged["id"] = db.ensure_unique_id(merged.get("tool") or merged["id"])
+        merged["id"] = db.ensure_unique_id(db.slugify(tool_account))
     try:
         stored = db.upsert_tool(merged)
         return jsonify({"success": True, "tool": stored})

@@ -78,6 +78,8 @@ def create_http_server_setup_pr(
 
     owner, repo = parse_github_url(repo_url)
     runtime_clean = (runtime or "python").strip().lower()
+    if runtime_clean in ("html", "static-html"):
+        runtime_clean = "static"
     module = os.path.splitext((entry_file or "app.py").strip())[0].replace("/", ".").strip(".") or "app"
     app_var = (app_var_name or "app").strip() or "app"
 
@@ -96,14 +98,17 @@ def create_http_server_setup_pr(
         new_branch = f"toolforge-server-{str(uuid.uuid4())[:8]}"
         subprocess.run(["git", "checkout", "-b", new_branch], cwd=temp_dir, check=True)
 
-        files_to_add = ["Procfile"]
+        files_to_add = []
         if runtime_clean in ("static", "static-spa"):
             pkg_path = os.path.join(temp_dir, "package.json")
             pkg_data = {}
             pkg_existed = os.path.exists(pkg_path)
             if pkg_existed:
-                with open(pkg_path, "r", encoding="utf-8") as f:
-                    pkg_data = json.load(f)
+                try:
+                    with open(pkg_path, "r", encoding="utf-8") as f:
+                        pkg_data = json.load(f)
+                except json.JSONDecodeError:
+                    pkg_data = {"name": repo, "private": True}
             else:
                 pkg_data = {"name": repo, "private": True}
             deps = pkg_data.setdefault("dependencies", {})
@@ -141,9 +146,14 @@ def create_http_server_setup_pr(
             return {"success": False, "error": f"Unsupported runtime '{runtime}' for HTTP server PR."}
 
         proc_path = os.path.join(temp_dir, "Procfile")
-        if not os.path.exists(proc_path):
+        existing_procfile = ""
+        if os.path.exists(proc_path):
+            with open(proc_path, "r", encoding="utf-8") as f:
+                existing_procfile = f.read()
+        if existing_procfile != procfile_line:
             with open(proc_path, "w", encoding="utf-8") as f:
                 f.write(procfile_line)
+            files_to_add.append("Procfile")
 
         subprocess.run(["git", "config", "user.name", "Toolforge Manager PR Creator"], cwd=temp_dir, check=True)
         subprocess.run(["git", "config", "user.email", "toolforge-manager@local"], cwd=temp_dir, check=True)

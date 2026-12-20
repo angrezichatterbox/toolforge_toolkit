@@ -375,6 +375,7 @@
     $("#drawerTitle").textContent = tool.name;
     $("#drawerSub").textContent = `${tool.repo} → tools.${tool.tool}`;
     fillConfigForm(tool);
+    refreshServerPrStatus(tool);
     switchTab(tab);
     setConsoleTitle(`${tool.tool} console`);
     $("#overlay").hidden = false;
@@ -403,7 +404,7 @@
 
   function fillConfigForm(tool) {
     const f = $("#configForm");
-    f.tool.value = tool.tool || "";
+    f.tool.value = "";
     f.git_url.value = tool.git_url || "";
     f.runtime.value = tool.runtime || "python";
     f.entry_file.value = tool.entry_file || "";
@@ -418,7 +419,35 @@
     $("#scheduleField").hidden = f.component_type.value !== "scheduled";
     $("#yamlPreview").hidden = true;
     $("#yamlPreview").textContent = "";
-    $("#serverPrBtn").hidden = true;
+    const prBtn = $("#serverPrBtn");
+    prBtn.hidden = !tool.needs_server_pr;
+    if (!prBtn.hidden) {
+      const pkg = tool.server_package || "gunicorn";
+      prBtn.textContent = `Add ${pkg.charAt(0).toUpperCase() + pkg.slice(1)} PR`;
+    }
+  }
+
+  async function refreshServerPrStatus(tool) {
+    if (!tool?.git_url) return;
+    try {
+      const data = await api("/api/tools/server-pr-status", {
+        method: "POST",
+        body: {
+          git_url: tool.git_url,
+          runtime: tool.runtime || "python",
+          branch: tool.branch || "main",
+          port: Number(tool.port) || 8000,
+          entry_file: tool.entry_file || "",
+          app_var_name: tool.app_var_name || "",
+          start_command: tool.start_command || "",
+        },
+      });
+      tool.needs_server_pr = Boolean(data.needs_server_pr);
+      tool.server_package = data.server_package || "";
+      if (state.drawerToolId === tool.id) fillConfigForm(tool);
+    } catch (_) {
+      $("#serverPrBtn").hidden = true;
+    }
   }
 
   // ── Console ────────────────────────────────────────────
@@ -530,6 +559,7 @@
   // ── Add payload (paste repo → inspect → save) ──────────
   function openAdd() {
     $("#addUrl").value = "";
+    $("#addTool").value = "";
     $("#addDetails").hidden = true;
     $("#addSave").disabled = true;
     state.addDraft = null;
@@ -553,7 +583,7 @@
       const runtime = t.runtime || "python";
       const isPython = runtime === "python";
       $("#addName").value = t.name || "";
-      $("#addTool").value = t.tool || "";
+      $("#addTool").value = "";
       $("#addBranch").value = t.branch || "main";
       $("#addRuntime").value = runtime;
       $("#addPy").value = isPython ? (t.python_version || "python3.11") : (t.python_version || "");
@@ -577,6 +607,7 @@
   async function saveNewTool() {
     if (!state.addDraft) { toast("warn", "Inspect first", "Paste a URL and inspect it."); return; }
     const tool = $("#addTool").value.trim();
+    if (!tool) { toast("warn", "Tool account required", "Enter a Tool account before adding."); $("#addTool").focus(); return; }
     const runtime = $("#addRuntime").value || "python";
     const isPython = runtime === "python";
     const payload = {
@@ -826,6 +857,11 @@
       const t = currentTool(); if (!t) return;
       const f = e.target;
       t.tool = f.tool.value.trim();
+      if (!t.tool) {
+        toast("warn", "Tool account required", "Enter a Tool account before saving.");
+        f.tool.focus();
+        return;
+      }
       t.git_url = f.git_url.value.trim();
       t.runtime = f.runtime.value;
       const isPython = t.runtime === "python";
@@ -862,6 +898,7 @@
         }
       }
       $("#drawerSub").textContent = `${t.repo} → tools.${t.tool}`;
+      await refreshServerPrStatus(t);
       renderTools();
       toast("ok", "Configuration saved", `${t.name} updated.`);
     });
