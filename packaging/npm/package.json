@@ -1,0 +1,34 @@
+{
+  "name": "@deployr-team/deployr",
+  "version": "2.0.0",
+  "description": "Toolforge dashboard and CLI. Requires Python 3.10+ with venv. For a missing pip command try python3 -m pip.",
+  "license": "SEE LICENSE IN NOTICE",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/angrezichatterbox/toolforge_toolkit.git"
+  },
+  "bin": {
+    "deployr": "bin/deployr.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "deployrPython": ">=3.10",
+  "files": [
+    "bin",
+    "lib",
+    "vendor",
+    "README.md",
+    "LICENSE-CLI",
+    "NOTICE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "semver": "7.8.6"
+  },
+  "bundleDependencies": [
+    "semver"
+  ]
+}

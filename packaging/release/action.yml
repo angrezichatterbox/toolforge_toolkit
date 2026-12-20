@@ -1,0 +1,16 @@
+name: Restore tested distribution
+description: Fetch the exact artifact ID recorded on this revision, including on a new run.
+inputs:
+  record:
+    description: Release checkpoint
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+      with:
+        github-token: ${{ github.token }}
+        run-id: ${{ fromJSON(inputs.record).run }}
+        artifact-ids: ${{ fromJSON(inputs.record).artifact }}
+        merge-multiple: true
+        path: dist

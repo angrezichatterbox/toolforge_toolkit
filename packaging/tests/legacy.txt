@@ -1,0 +1,2 @@
+# Published CLI wheel verified against 71f7f3c, used only in upgrade tests.
+deployr==1.1.1 --hash=sha256:5050db1d208a9caf716e6168074b6b6f778d385f4da9f52311883bb906e15b14

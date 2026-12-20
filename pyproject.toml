@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "backend"
+backend-path = ["packaging/build"]
+
+[project]
+name = "deployr"
+version = "2.0.0"
+description = "Local dashboard and terminal tools for Wikimedia Toolforge"
+readme = "README.md"
+requires-python = ">=3.9"
+license-files = ["LICENSE-CLI", "NOTICE"]
+dependencies = [
+    "click>=8.1", "packaging>=23", "filelock>=3.12",
+    "waitress>=3; python_version >= '3.10'",
+    "flask>=3.0.0; python_version >= '3.10'",
+    "PyMySQL>=1.1.0; python_version >= '3.10'",
+    "python-dotenv>=1.0.0; python_version >= '3.10'",
+    "Flask-SQLAlchemy>=3.1.0; python_version >= '3.10'",
+    "Flask-Migrate>=4.0.0; python_version >= '3.10'",
+    "SQLAlchemy>=2.0.0; python_version >= '3.10'",
+    "PyYAML>=6.0; python_version >= '3.10'",
+]
+
+[project.urls]
+Homepage = "https://github.com/angrezichatterbox/toolforge_toolkit"
+Repository = "https://github.com/angrezichatterbox/toolforge_toolkit"
+Issues = "https://github.com/angrezichatterbox/toolforge_toolkit/issues"
+
+[project.scripts]
+deployr = "deployr.launcher:main"
+
+[tool.setuptools]
+packages = ["deployr"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+deployr = ["logo.txt", "_dashboard/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["packaging/tests"]

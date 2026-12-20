@@ -1,0 +1,6 @@
+include app.py db.py models.py extensions.py github_pr_creator.py
+include routes/*.py services/*.py
+include migrations/env.py migrations/script.py.mako migrations/alembic.ini migrations/README
+include migrations/versions/*.py
+include frontend/*.html frontend/*.js frontend/*.css
+include frontend/static/*.png

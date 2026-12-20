@@ -1,0 +1,7 @@
+site_name: Deployr
+docs_dir: packaging/docs
+theme:
+  name: mkdocs
+  highlightjs: false
+plugins:
+  - search

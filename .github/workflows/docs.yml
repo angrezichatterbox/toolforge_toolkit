@@ -1,0 +1,99 @@
+name: Documentation
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    outputs:
+      revision: ${{ steps.target.outputs.revision }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - id: target
+        if: >-
+          github.ref == 'refs/heads/main' && github.ref_protected &&
+          !github.event.repository.fork && github.repository == vars.DEPLOYR_DESTINATION &&
+          vars.DEPLOYR_LICENSE_APPROVED == 'yes' && vars.DEPLOYR_NPM_PACKAGE != '' &&
+          (vars.DEPLOYR_MODE == 'active' || (inputs.revision && vars.DEPLOYR_MODE == 'bootstrap'))
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          if [[ -z "$REVISION" ]]; then
+            kind=$(python packaging/release/changes.py)
+            if [[ "$kind" != docs ]]; then exit 0; fi
+          fi
+          selected=$(python packaging/release/changes.py docs)
+          if [[ -z "$REVISION" && "$selected" != "$GITHUB_SHA" ]]; then exit 0; fi
+          echo "revision=$selected" >> "$GITHUB_OUTPUT"
+      - if: inputs.revision && !steps.target.outputs.revision
+        run: exit 1
+      - if: steps.target.outputs.revision
+        env:
+          SELECTED: ${{ steps.target.outputs.revision }}
+          APPROVED_PACKAGE: ${{ vars.DEPLOYR_NPM_PACKAGE }}
+        run: |
+          git switch --detach "$SELECTED"
+          python packaging/release/registry.py
+      - run: python -m pip install -r packaging/requirements-dev.txt
+      - run: python -m mkdocs build --strict
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        if: steps.target.outputs.revision
+        with:
+          path: site/
+
+  deploy:
+    needs: site
+    if: needs.site.outputs.revision
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    concurrency:
+      group: deployr-pages
+      queue: max
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ needs.site.outputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: current
+        env:
+          REVISION: ${{ inputs.revision }}
+          BUILT: ${{ needs.site.outputs.revision }}
+        run: |
+          current=$(python packaging/release/changes.py docs)
+          if [[ "$current" == "$BUILT" ]]; then
+            echo 'deploy=yes' >> "$GITHUB_OUTPUT"
+          elif [[ -n "$REVISION" ]]; then
+            echo 'Docs changed during the build. Dispatch Release again to resume.' >&2
+            exit 1
+          fi
+      - id: pages
+        if: steps.current.outputs.deploy == 'yes'
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+      - if: steps.current.outputs.deploy == 'yes'
+        env:
+          PAGE: ${{ steps.pages.outputs.page_url }}
+        run: curl --fail --location --retry 5 --retry-all-errors "$PAGE" --output /dev/null

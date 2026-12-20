@@ -1,15 +1,89 @@
-# Python
+# Python environments and caches
 __pycache__/
-*.py[cod]
+*.pyc
+*.pyo
+*.pyd
 *$py.class
 .venv/
+.venv-*/
 venv/
+env/
 ENV/
+.tox/
+.nox/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
 
-# Configuration and Secrets
+# Local configuration and credentials
 .env
-.toolforge_config.json
+.env.*
+!.env.example
+!.env.*.example
+.flaskenv
+.npmrc
+.pypirc
+.netrc
+.aws/
+.ssh/
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
 
-# IDEs
+# Deployr settings, databases and SQLite sidecars
+.toolforge_config.json
+/instance/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Package outputs (packaging/build/ contains source code)
+/build/
+/dist/
+/pending/
+/site/
+/packaging/npm/vendor/
+*.egg-info/
+*.egg
+*.whl
+*.tgz
+deployr-*.tar.gz
+node_modules/
+.npm/
+
+# Test reports and logs
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+coverage/
+playwright-report/
+test-results/
+*.log
+
+# Local tools, editor files and working notes
+/.superpowers/
+/.codex/
+/.agents/
+/.github/modernize/.runtime/
+/indicwikihackathon2026.md
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

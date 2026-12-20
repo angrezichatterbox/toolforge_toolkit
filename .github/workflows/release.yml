@@ -1,0 +1,287 @@
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deployr-release
+  queue: max
+
+jobs:
+  plan:
+    if: >-
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      !github.event.repository.fork && github.repository == vars.DEPLOYR_DESTINATION &&
+      vars.DEPLOYR_LICENSE_APPROVED == 'yes' && vars.DEPLOYR_NPM_PACKAGE != '' &&
+      (vars.DEPLOYR_MODE == 'active' ||
+        (vars.DEPLOYR_MODE == 'bootstrap' && github.event_name == 'workflow_dispatch'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    outputs:
+      record: ${{ steps.plan.outputs.record }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ vars.DEPLOYR_MODE }}
+          FIRST_SHA: ${{ vars.DEPLOYR_FIRST_SHA }}
+          APPROVED_PACKAGE: ${{ vars.DEPLOYR_NPM_PACKAGE }}
+        run: python packaging/release/coordinator.py plan
+
+  test:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.record).sha && fromJSON(needs.plan.outputs.record).stage == 0
+    uses: ./.github/workflows/package-tests.yml
+    with:
+      revision: ${{ fromJSON(needs.plan.outputs.record).sha }}
+      version: ${{ fromJSON(needs.plan.outputs.record).version }}
+
+  tested:
+    needs: [plan, test]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.record).sha &&
+      (needs.test.result == 'success' || fromJSON(needs.plan.outputs.record).stage > 0)
+    permissions:
+      contents: read
+      statuses: write
+    runs-on: ubuntu-latest
+    outputs:
+      record: ${{ steps.tested.outputs.record }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ fromJSON(needs.plan.outputs.record).sha }}
+          persist-credentials: false
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECORD: ${{ needs.plan.outputs.record }}
+          ARTIFACT: ${{ needs.test.outputs.artifact }}
+          DIGEST: ${{ needs.test.outputs.digest }}
+        run: python packaging/release/coordinator.py tested
+
+  pypi:
+    needs: tested
+    if: >-
+      !cancelled() && needs.tested.result == 'success' &&
+      fromJSON(needs.tested.outputs.record).stage < 2
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      RECORD: ${{ needs.tested.outputs.record }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ fromJSON(needs.tested.outputs.record).sha }}
+          persist-credentials: false
+      - uses: ./packaging/release
+        with:
+          record: ${{ env.RECORD }}
+      - run: python packaging/release/coordinator.py pypi
+      - uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e
+        if: hashFiles('pending/*') != ''
+        with:
+          packages-dir: pending/
+          attestations: true
+
+  verify-pypi:
+    needs: [tested, pypi]
+    if: >-
+      !cancelled() && needs.tested.result == 'success' &&
+      needs.pypi.result == 'success' && fromJSON(needs.tested.outputs.record).stage < 2
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RECORD: ${{ needs.tested.outputs.record }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ fromJSON(needs.tested.outputs.record).sha }}
+          persist-credentials: false
+      - uses: ./packaging/release
+        with:
+          record: ${{ env.RECORD }}
+      - run: python packaging/release/coordinator.py verify-pypi
+
+  mark-pypi:
+    needs: [tested, verify-pypi]
+    if: "!cancelled() && needs.verify-pypi.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ fromJSON(needs.tested.outputs.record).sha }}
+          persist-credentials: false
+      - run: python packaging/release/coordinator.py mark-pypi
+        env:
+          RECORD: ${{ needs.tested.outputs.record }}
+          GH_TOKEN: ${{ github.token }}
+
+  npm:
+    needs: [tested, mark-pypi]
+    if: >-
+      !cancelled() && needs.tested.result == 'success' &&
+      (needs.mark-pypi.result == 'success' || fromJSON(needs.tested.outputs.record).stage == 2) &&
+      fromJSON(needs.tested.outputs.record).stage < 3
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      RECORD: ${{ needs.tested.outputs.record }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ fromJSON(needs.tested.outputs.record).sha }}
+          persist-credentials: false
+      - uses: ./packaging/release
+        with:
+          record: ${{ env.RECORD }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: python packaging/release/coordinator.py npm
+      - if: hashFiles('pending/*.tgz') != ''
+        env:
+          VERSION: ${{ fromJSON(env.RECORD).version }}
+          MODE: ${{ vars.DEPLOYR_MODE }}
+        run: |
+          if [[ "$VERSION" == 2.0.0 || "$MODE" != active ]]; then
+            echo "Owner must publish the verified archived tgz manually. See packaging/RELEASING.md." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          npm_version=$(npm --version)
+          if ! dpkg --compare-versions "$npm_version" ge 11.5.1; then
+            echo "::error::Trusted publishing requires npm 11.5.1 or newer. Found $npm_version."
+            exit 1
+          fi
+          npm publish pending/*.tgz --access public --provenance --ignore-scripts --registry=https://registry.npmjs.org
+
+  verify-npm:
+    needs: [tested, npm]
+    if: >-
+      !cancelled() && needs.tested.result == 'success' &&
+      needs.npm.result == 'success' && fromJSON(needs.tested.outputs.record).stage < 3
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RECORD: ${{ needs.tested.outputs.record }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ fromJSON(needs.tested.outputs.record).sha }}
+          persist-credentials: false
+      - uses: ./packaging/release
+        with:
+          record: ${{ env.RECORD }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: python packaging/release/coordinator.py verify-npm
+
+  mark-npm:
+    needs: [tested, verify-npm]
+    if: "!cancelled() && needs.verify-npm.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ fromJSON(needs.tested.outputs.record).sha }}
+          persist-credentials: false
+      - run: python packaging/release/coordinator.py mark-npm
+        env:
+          RECORD: ${{ needs.tested.outputs.record }}
+          GH_TOKEN: ${{ github.token }}
+
+  release:
+    needs: [tested, mark-npm]
+    if: >-
+      !cancelled() && needs.tested.result == 'success' &&
+      (needs.mark-npm.result == 'success' || fromJSON(needs.tested.outputs.record).stage >= 3)
+    permissions:
+      contents: write
+      statuses: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ fromJSON(needs.tested.outputs.record).sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RECORD: ${{ needs.tested.outputs.record }}
+        run: python packaging/release/coordinator.py released
+
+  docs:
+    needs: [tested, release]
+    if: "!cancelled() && needs.release.result == 'success'"
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/docs.yml
+    with:
+      revision: ${{ fromJSON(needs.tested.outputs.record).sha }}
+
+  complete:
+    needs: [tested, docs]
+    if: "!cancelled() && needs.docs.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ fromJSON(needs.tested.outputs.record).sha }}
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RECORD: ${{ needs.tested.outputs.record }}
+        run: python packaging/release/coordinator.py done
+
+  recovery:
+    needs: [plan, test, tested, pypi, verify-pypi, mark-pypi, npm, verify-npm, mark-npm, release, docs, complete]
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          JOBS: ${{ toJSON(needs) }}
+          RECORD: ${{ needs.tested.outputs.record || needs.plan.outputs.record || '{}' }}
+        run: |
+          {
+            echo "## Release stopped at $(jq -r 'to_entries[] | select(.value.result == "failure") | .key' <<< "$JOBS")"
+            jq -r --arg sha "$GITHUB_SHA" '"Revision \(.sha // $sha), version \(.version // "unassigned"), artifact \(.artifact // "-") in run \(.run // "-")"' <<< "$RECORD"
+            echo 'Inspect the failed job and registry checksums. Follow packaging/RELEASING.md, then dispatch Release on main to resume.'
+          } >> "$GITHUB_STEP_SUMMARY"
