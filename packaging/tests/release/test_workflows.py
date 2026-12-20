@@ -82,8 +82,11 @@ def setup_queue(monkeypatch, major_prs=None):
 
     def git(*args):
         if args[0:2] == ("rev-list", "--first-parent"):
+            assert args[2] == "origin/prod"
             return "\n".join([third, second, docs, first])
         if args[0] == "tag":
+            if "--merged" in args:
+                assert args[args.index("--merged") + 1] == "origin/prod"
             return "\n".join(tags) if args[-1] == "v*" else ""
         if args[0] == "show":
             sha, path = args[1].split(":")
@@ -103,7 +106,7 @@ def setup_queue(monkeypatch, major_prs=None):
             return [records[sha]] if sha in records else []
         assert path.endswith("pulls")
         labels = [{"name": "release:major"}] if sha in major_prs else []
-        return [dict(base={"ref": "main"}, merged_at="today", merge_commit_sha=sha,
+        return [dict(base={"ref": "prod"}, merged_at="today", merge_commit_sha=sha,
                      number=major_prs.get(sha), labels=labels)]
 
     monkeypatch.setattr(coordinator, "git", git)
@@ -116,6 +119,15 @@ def setup_queue(monkeypatch, major_prs=None):
                            MODE="bootstrap", GITHUB_RUN_ID="10", ARTIFACT="20", DIGEST="a"*64).items():
         monkeypatch.setenv(key, value)
     return records, tags
+
+
+@pytest.mark.parametrize("branch", ["main", "test", "Kochi-Hackathon"])
+def test_release_rejects_merges_outside_prod(monkeypatch, branch):
+    sha = "a" * 40
+    pull = dict(base={"ref": branch}, merged_at="today", merge_commit_sha=sha)
+    monkeypatch.setattr(coordinator, "api", lambda path: [pull])
+    with pytest.raises(ValueError, match="protected prod"):
+        coordinator.reviewed_pr(sha)
 
 
 def test_two_merges_and_recovery(monkeypatch):
@@ -185,11 +197,13 @@ def test_workflow_permissions_and_activation():
         assert "secrets." not in text
     release = yaml.load((workflows / "release.yml").read_text(), Loader=yaml.BaseLoader)
     assert set(release["on"]) == {"push", "workflow_dispatch"}
-    assert release["on"]["push"] == {"branches": ["main"]}
+    for filename in ("package-tests.yml", "release.yml", "docs.yml"):
+        workflow = yaml.load((workflows / filename).read_text(), Loader=yaml.BaseLoader)
+        assert workflow["on"]["push"] == {"branches": ["prod"]}
     assert release["concurrency"]["queue"] == "max"
     jobs = release["jobs"]
     gate = jobs["plan"]["if"]
-    for rule in ("!github.event.repository.fork", "github.ref == 'refs/heads/main'",
+    for rule in ("!github.event.repository.fork", "github.ref == 'refs/heads/prod'",
                  "github.ref_protected", "github.repository == vars.DEPLOYR_DESTINATION",
                  "vars.DEPLOYR_MODE == 'active'", "vars.DEPLOYR_LICENSE_APPROVED == 'yes'",
                  "vars.DEPLOYR_NPM_PACKAGE != ''"):
@@ -339,10 +353,11 @@ def test_docs_follow_published_release_until_next_package(monkeypatch):
 
     def git(*args):
         if args[0] == "tag":
+            assert args[args.index("--merged") + 1] == "origin/prod"
             return "v2.0.0"
         if args[1] == "-1":
             return "a"
-        assert args == ("rev-list", "--first-parent", "--reverse", "a..origin/main")
+        assert args == ("rev-list", "--first-parent", "--reverse", "a..origin/prod")
         return "\n".join(history)
 
     monkeypatch.setattr(changes, "git", git)
@@ -367,6 +382,8 @@ def test_production_job_boundaries():
         assert mark["permissions"]["statuses"] == "write"
         assert f"verify-{name}" in mark["needs"]
     docs = yaml.load((workflows / "docs.yml").read_text(), Loader=yaml.BaseLoader)["jobs"]
+    target = next(step for step in docs["site"]["steps"] if step.get("id") == "target")
+    assert "github.ref == 'refs/heads/prod' && github.ref_protected" in target["if"]
     assert docs["deploy"]["concurrency"]["group"] == "deployr-pages"
     steps = {step.get("id"): step for step in docs["deploy"]["steps"]}
     assert "changes.py docs" in steps["current"]["run"]

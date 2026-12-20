@@ -8,6 +8,8 @@ import sys
 import time
 from pathlib import Path
 
+PRODUCTION_BRANCH = "prod"
+PRODUCTION_REF = f"origin/{PRODUCTION_BRANCH}"
 MANIFEST = Path(__file__).resolve().parents[2] / "MANIFEST.in"
 APPLICATION = [pattern for line in MANIFEST.read_text().splitlines() for pattern in line.split()[1:]]
 FILES = {"requirements.txt", "pyproject.toml", "MANIFEST.in", "LICENSE", "LICENSE-CLI", "NOTICE",
@@ -86,14 +88,14 @@ def validate_pr(pr):
 
 def docs_revision(release):
     """Advance through docs-only merges without crossing an unreleased package."""
-    latest = latest_stable("origin/main")
+    latest = latest_stable(PRODUCTION_REF)
     if int(latest.split(".")[0]) < 2:
         raise ValueError("Missing published package tag for documentation")
     start = git("rev-list", "-1", f"v{latest}")
     if release and release != start:
         raise ValueError("A newer package tag superseded this documentation run")
     target = start
-    for sha in git("rev-list", "--first-parent", "--reverse", f"{start}..origin/main").splitlines():
+    for sha in git("rev-list", "--first-parent", "--reverse", f"{start}..{PRODUCTION_REF}").splitlines():
         kind = changes(f"{sha}^1", sha)
         if kind == "package":
             break

@@ -1,7 +1,7 @@
 name: Release
 on:
   push:
-    branches: [main]
+    branches: [prod]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   plan:
     if: >-
-      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.ref == 'refs/heads/prod' && github.ref_protected &&
       !github.event.repository.fork && github.repository == vars.DEPLOYR_DESTINATION &&
       vars.DEPLOYR_LICENSE_APPROVED == 'yes' && vars.DEPLOYR_NPM_PACKAGE != '' &&
       (vars.DEPLOYR_MODE == 'active' ||
@@ -283,5 +283,5 @@ jobs:
           {
             echo "## Release stopped at $(jq -r 'to_entries[] | select(.value.result == "failure") | .key' <<< "$JOBS")"
             jq -r --arg sha "$GITHUB_SHA" '"Revision \(.sha // $sha), version \(.version // "unassigned"), artifact \(.artifact // "-") in run \(.run // "-")"' <<< "$RECORD"
-            echo 'Inspect the failed job and registry checksums. Follow packaging/RELEASING.md, then dispatch Release on main to resume.'
+            echo 'Inspect the failed job and registry checksums. Follow packaging/RELEASING.md, then dispatch Release on prod to resume.'
           } >> "$GITHUB_STEP_SUMMARY"

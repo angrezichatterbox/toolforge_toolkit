@@ -9,7 +9,9 @@ import sys
 from pathlib import Path
 
 import registry
-from changes import bump, changes, git, label, latest_stable, migration_path
+from changes import (
+    PRODUCTION_BRANCH, PRODUCTION_REF, bump, changes, git, label, latest_stable, migration_path,
+)
 
 STEPS = ("reserved", "tested", "pypi", "npm", "released", "done")
 CONTEXT = "deployr/publication"
@@ -64,10 +66,10 @@ def checkpoint(record, step):
 
 def reviewed_pr(sha):
     pulls = [pr for pr in api(f"commits/{sha}/pulls")
-             if pr["base"]["ref"] == "main" and pr["merged_at"]
+             if pr["base"]["ref"] == PRODUCTION_BRANCH and pr["merged_at"]
              and pr["merge_commit_sha"] == sha]
     if len(pulls) != 1:
-        raise ValueError("Expected one reviewed squash or merge commit on protected main")
+        raise ValueError(f"Expected one reviewed squash or merge commit on protected {PRODUCTION_BRANCH}")
     return pulls[0]
 
 
@@ -80,10 +82,10 @@ def migration_notes(sha, number):
 
 
 def oldest(anchor, active):
-    commits = git("rev-list", "--first-parent", "origin/main").splitlines()
+    commits = git("rev-list", "--first-parent", PRODUCTION_REF).splitlines()
     if not re.fullmatch("[a-f0-9]{40}", anchor) or anchor not in commits:
-        raise ValueError("Set the approved first release SHA on main")
-    previous = latest_stable("origin/main")
+        raise ValueError(f"Set the approved first release SHA on {PRODUCTION_BRANCH}")
+    previous = latest_stable(PRODUCTION_REF)
     if int(previous.split(".")[0]) < 2:
         if active:
             raise ValueError("Finish the owner-approved bootstrap first")
@@ -115,7 +117,7 @@ def plan():
     if recorded:
         return recorded
     if not active and sha != os.environ["GITHUB_SHA"]:
-        raise ValueError("Bootstrap must start at the approved main revision")
+        raise ValueError(f"Bootstrap must start at the approved {PRODUCTION_BRANCH} revision")
     pr = reviewed_pr(sha)
     increment = label(item["name"] for item in pr["labels"])
     version = bump(previous, increment) if previous else "2.0.0"

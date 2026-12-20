@@ -11,7 +11,7 @@ Connection details come from environment variables (set in app.py):
     DEPLOYR_DB_HOST   (default 127.0.0.1)
     DEPLOYR_DB_PORT   (default 3306)
     DEPLOYR_DB_USER   (default liege)
-    DEPLOYR_DB_PASS   (default rihaan1810)
+    DEPLOYR_DB_PASS   (empty if unset)
     DEPLOYR_DB_NAME   (default deployr)
 """
 

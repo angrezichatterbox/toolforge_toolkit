@@ -1,7 +1,7 @@
 name: Documentation
 on:
   push:
-    branches: [main]
+    branches: [prod]
   pull_request:
   workflow_call:
     inputs:
@@ -28,7 +28,7 @@ jobs:
           python-version: '3.12'
       - id: target
         if: >-
-          github.ref == 'refs/heads/main' && github.ref_protected &&
+          github.ref == 'refs/heads/prod' && github.ref_protected &&
           !github.event.repository.fork && github.repository == vars.DEPLOYR_DESTINATION &&
           vars.DEPLOYR_LICENSE_APPROVED == 'yes' && vars.DEPLOYR_NPM_PACKAGE != '' &&
           (vars.DEPLOYR_MODE == 'active' || (inputs.revision && vars.DEPLOYR_MODE == 'bootstrap'))
